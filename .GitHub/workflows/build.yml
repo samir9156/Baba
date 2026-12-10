@@ -1,7 +1,7 @@
 name: Build LockClick AI APK
 
 on:
-  workflow_dispatch: # Tum manually button dabake build chala sakte ho
+  workflow_dispatch:
 
 jobs:
   build:
@@ -17,8 +17,22 @@ jobs:
           java-version: '17'
           distribution: 'temurin'
 
-      - name: Setup Android SDK
-        uses: android-actions/setup-android@v3
+      - name: Setup Android SDK & Accept Licenses
+        run: |
+          export ANDROID_HOME=$HOME/android-sdk
+          export ANDROID_SDK_ROOT=$ANDROID_HOME
+          mkdir -p $ANDROID_HOME/cmdline-tools
+          wget -q https://dl.google.com/android/repository/commandlinetools-linux-11076708_latest.zip -O cmdline.zip
+          unzip -q cmdline.zip -d $ANDROID_HOME/cmdline-tools
+          mv $ANDROID_HOME/cmdline-tools/cmdline-tools $ANDROID_HOME/cmdline-tools/latest
+          
+          # Yeh line saare license prompts ko automatically 'yes' kar degi
+          yes | $ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager --licenses > /dev/null || true
+          $ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager "platform-tools" "platforms;android-34" "build-tools;34.0.0" > /dev/null
+          
+          echo "ANDROID_HOME=$ANDROID_HOME" >> $GITHUB_ENV
+          echo "ANDROID_SDK_ROOT=$ANDROID_HOME" >> $GITHUB_ENV
+          echo "PATH=$ANDROID_HOME/cmdline-tools/latest/bin:$PATH" >> $GITHUB_ENV
 
       - name: Setup Gradle 8.7
         uses: gradle/actions/setup-gradle@v3
@@ -27,7 +41,7 @@ jobs:
 
       - name: Generate Project Files
         run: |
-          python3 - << 'EOF'
+          python3 - << 'PYEOF'
           import os, textwrap
 
           def write_file(path, content):
@@ -351,7 +365,7 @@ jobs:
               }
           }
           """)
-          EOF
+          PYEOF
 
       - name: Generate Keystore
         run: |
@@ -359,6 +373,8 @@ jobs:
 
       - name: Build Release APK
         run: |
+          # SDK path batana zaroori hai warna gradle fail ho jayega
+          echo "sdk.dir=$ANDROID_HOME" > local.properties
           gradle assembleRelease
 
       - name: Upload APK Artifact
