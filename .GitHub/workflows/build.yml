@@ -26,7 +26,6 @@ jobs:
           unzip -q cmdline.zip -d $ANDROID_HOME/cmdline-tools
           mv $ANDROID_HOME/cmdline-tools/cmdline-tools $ANDROID_HOME/cmdline-tools/latest
           
-          # Yeh line saare license prompts ko automatically 'yes' kar degi
           yes | $ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager --licenses > /dev/null || true
           $ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager "platform-tools" "platforms;android-34" "build-tools;34.0.0" > /dev/null
           
@@ -373,7 +372,6 @@ jobs:
 
       - name: Build Release APK
         run: |
-          # SDK path batana zaroori hai warna gradle fail ho jayega
           echo "sdk.dir=$ANDROID_HOME" > local.properties
           gradle assembleRelease
 
