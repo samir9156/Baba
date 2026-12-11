@@ -1,7 +1,7 @@
 name: Build LockClick AI APK
 
 on:
-  workflow_dispatch: # Tum manually button dabake build chala sakte ho
+  workflow_dispatch:
 
 jobs:
   build:
@@ -17,8 +17,13 @@ jobs:
           java-version: '17'
           distribution: 'temurin'
 
-      - name: Setup Android SDK
-        uses: android-actions/setup-android@v3
+      - name: Accept Android SDK Licenses
+        run: |
+          export ANDROID_HOME=/usr/local/lib/android/sdk
+          export ANDROID_SDK_ROOT=$ANDROID_HOME
+          yes | $ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager --licenses > /dev/null || true
+          echo "ANDROID_HOME=$ANDROID_HOME" >> $GITHUB_ENV
+          echo "ANDROID_SDK_ROOT=$ANDROID_HOME" >> $GITHUB_ENV
 
       - name: Setup Gradle 8.7
         uses: gradle/actions/setup-gradle@v3
@@ -27,7 +32,7 @@ jobs:
 
       - name: Generate Project Files
         run: |
-          python3 - << 'EOF'
+          python3 - << 'PYEOF'
           import os, textwrap
 
           def write_file(path, content):
@@ -40,14 +45,14 @@ jobs:
           write_file("gradle.properties", "android.useAndroidX=true\nandroid.nonTransitiveRClass=true\norg.gradle.jvmargs=-Xmx2048m")
           write_file("settings.gradle.kts", 'pluginManagement { repositories { google(); mavenCentral(); gradlePluginPortal() } }\ndependencyResolutionManagement { repositoriesMode.set(RepositoriesMode.FAIL_ON_PROJECT_REPOS); repositories { google(); mavenCentral() } }\nrootProject.name = "LockClickAI"\ninclude(":app")')
           write_file("build.gradle.kts", 'plugins { id("com.android.application") version "8.5.2" apply false; id("org.jetbrains.kotlin.android") version "1.9.24" apply false }')
-          
+
           write_file("app/build.gradle.kts", """
           plugins { id("com.android.application"); id("org.jetbrains.kotlin.android") }
           android {
               namespace = "com.lockclick.ai"
               compileSdk = 34
               defaultConfig { applicationId = "com.lockclick.ai"; minSdk = 26; targetSdk = 34; versionCode = 1; versionName = "1.0" }
-              signingConfigs { create("release") { storeFile = file(System.getenv("KEYSTORE_PATH") ?: "release.jks"); storePassword = "lockclick123"; keyAlias = "lockclick"; keyPassword = "lockclick123" } }
+              signingConfigs { create("release") { storeFile = rootProject.file("release.jks"); storePassword = "lockclick123"; keyAlias = "lockclick"; keyPassword = "lockclick123" } }
               buildTypes { release { isMinifyEnabled = false; signingConfig = signingConfigs.getByName("release") } }
               compileOptions { sourceCompatibility = JavaVersion.VERSION_17; targetCompatibility = JavaVersion.VERSION_17 }
               kotlinOptions { jvmTarget = "17" }
@@ -72,7 +77,6 @@ jobs:
           <manifest xmlns:android="http://schemas.android.com/apk/res/android">
               <uses-permission android:name="android.permission.INTERNET" />
               <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
-              <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
               <queries><intent><action android:name="android.intent.action.MAIN" /><category android:name="android.intent.category.LAUNCHER" /></intent></queries>
               <application android:allowBackup="false" android:label="LockClick AI" android:theme="@style/Theme.LockClick" android:usesCleartextTraffic="false">
                   <activity android:name=".MainActivity" android:exported="true">
@@ -85,6 +89,7 @@ jobs:
               </application>
           </manifest>
           """)
+          write_file("app/src/main/res/values/strings.xml", '<resources><string name="service_desc">LockClick AI reads the screen and taps.</string></resources>')
           write_file("app/src/main/res/xml/accessibility_service_config.xml", """
           <accessibility-service xmlns:android="http://schemas.android.com/apk/res/android"
               android:accessibilityEventTypes="typeWindowStateChanged|typeWindowContentChanged"
@@ -92,7 +97,7 @@ jobs:
               android:accessibilityFlags="flagRetrieveInteractiveWindows|flagReportViewIds"
               android:canPerformGestures="true"
               android:canRetrieveWindowContent="true"
-              android:description="LockClick AI reads the screen and taps." />
+              android:description="@string/service_desc" />
           """)
           write_file("app/src/main/res/values/themes.xml", '<resources><style name="Theme.LockClick" parent="android:Theme.Material.NoActionBar"><item name="android:statusBarColor">#0B1020</item><item name="android:colorBackground">#0B1020</item></style></resources>')
 
@@ -108,6 +113,7 @@ jobs:
           import androidx.compose.ui.Modifier
           import androidx.compose.ui.unit.dp
           import androidx.compose.ui.graphics.Color
+          import androidx.compose.ui.text.input.PasswordVisualTransformation
           import com.lockclick.ai.data.Prefs
           import com.lockclick.ai.data.SecurePrefs
           import com.lockclick.ai.core.RunController
@@ -135,10 +141,10 @@ jobs:
                               Text("API Model:", color = Color.Gray, style = MaterialTheme.typography.bodySmall)
                               OutlinedTextField(value = model, onValueChange = { model = it; prefs.apiModel = it }, modifier = Modifier.fillMaxWidth())
                               Text("API Key (NVIDIA):", color = Color.Gray, style = MaterialTheme.typography.bodySmall)
-                              OutlinedTextField(value = apiKey, onValueChange = { apiKey = it; secure.apiKey = it }, modifier = Modifier.fillMaxWidth())
+                              OutlinedTextField(value = apiKey, onValueChange = { apiKey = it.trim(); secure.apiKey = it.trim() }, visualTransformation = PasswordVisualTransformation(), singleLine = true, modifier = Modifier.fillMaxWidth())
                               Text("Task:", color = Color.Gray, style = MaterialTheme.typography.bodySmall)
                               OutlinedTextField(value = task, onValueChange = { task = it; prefs.task = it }, modifier = Modifier.fillMaxWidth().height(120.dp))
-                              
+
                               Spacer(Modifier.height(8.dp))
                               Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                   Button(onClick = { RunController.start(prefs, secure) }, modifier = Modifier.weight(1f)) { Text("START") }
@@ -153,7 +159,7 @@ jobs:
               }
           }
           """)
-          
+
           write_file("app/src/main/java/com/lockclick/ai/LockClickService.kt", """
           package com.lockclick.ai
           import android.accessibilityservice.AccessibilityService
@@ -179,7 +185,7 @@ jobs:
               var apiModel: String get() = p.getString("api_model", "meta/llama-3.1-8b-instruct") ?: ""; set(v) = p.edit().putString("api_model", v).apply()
           }
           """)
-          
+
           write_file("app/src/main/java/com/lockclick/ai/data/SecurePrefs.kt", """
           package com.lockclick.ai.data
           import android.content.Context
@@ -214,16 +220,23 @@ jobs:
                   if (job?.isActive == true) return
                   _state.value = Stats(Status.RUNNING, "Starting...")
                   job = CoroutineScope(Dispatchers.Default).launch {
-                      while(isActive) {
+                      val history = ArrayList<String>()
+                      while (isActive) {
                           val target = prefs.targetPackage
                           if (!LockGuard.isTargetFocused(service, target)) { _state.value = Stats(Status.PAUSED, "Target app not in foreground"); delay(2000); continue }
                           val obs = Observer.dump(service?.rootInActiveWindow)
                           val reply = try {
-                              Planner.plan(Planner.Cfg(prefs.apiUrl, secure.apiKey, prefs.apiModel), prefs.task, obs.text, emptyList())
-                          } catch (e: Exception) { "{\\"a\\":\\"stuck\\",\\"why\\":\\"Error: \\${e.message}\\"}" }
+                              Planner.plan(Planner.Cfg(prefs.apiUrl, secure.apiKey, prefs.apiModel), prefs.task, obs.text, history)
+                          } catch (e: Exception) {
+                              _state.value = Stats(Status.PAUSED, "Error: ${e.message}"); delay(3000); continue
+                          }
                           _state.value = Stats(Status.RUNNING, reply)
+                          history.add(reply.take(100))
                           val action = Action.parse(reply)
-                          if (action is Action.Stuck) { _state.value = Stats(Status.PAUSED, "Stuck: \\${action.why}"); job?.cancel(); break }
+                          if (action is Action.Stuck) { _state.value = Stats(Status.PAUSED, "Stuck: ${action.why}"); break }
+                          if (action is Action.Done) { _state.value = Stats(Status.IDLE, "Done: ${action.why}"); break }
+                          if (action is Action.Invalid) { delay(2000); continue }
+                          if (action is Action.Wait) { delay(action.ms.coerceIn(200, 10000)); continue }
                           Executor.run(service, action, obs.nodes, target)
                           delay(2000)
                       }
@@ -232,13 +245,13 @@ jobs:
               fun stop() { job?.cancel(); _state.value = Stats(Status.IDLE, "Stopped") }
           }
           """)
-          
+
           write_file("app/src/main/java/com/lockclick/ai/core/LockGuard.kt", """
           package com.lockclick.ai.core
           import android.accessibilityservice.AccessibilityService
           object LockGuard { fun isTargetFocused(service: AccessibilityService?, target: String): Boolean { if (service == null) return false; return service.rootInActiveWindow?.packageName?.toString() == target } }
           """)
-          
+
           write_file("app/src/main/java/com/lockclick/ai/core/Observer.kt", """
           package com.lockclick.ai.core
           import android.view.accessibility.AccessibilityNodeInfo
@@ -254,15 +267,17 @@ jobs:
                   if (n == null) return
                   if (n.isVisibleToUser && (n.isClickable || n.isEditable || !n.text.isNullOrEmpty())) {
                       val i = cache.size; cache.add(n)
-                      sb.append("[").append(i).append("] ").append(n.className?.substringAfterLast('.')).append(" t=\\"").append(n.text ?: "").append("\\" d=\\"").append(n.contentDescription ?: "").append("\\" ")
-                      if (n.isClickable) sb.append("C "); if (n.isEditable) sb.append("E")
+                      val cls = n.className?.toString()?.substringAfterLast('.') ?: ""
+                      sb.append("[").append(i).append("] ").append(cls).append(" t=\\"").append(n.text ?: "").append("\\" d=\\"").append(n.contentDescription ?: "").append("\\" ")
+                      if (n.isClickable) sb.append("C ")
+                      if (n.isEditable) sb.append("E")
                       sb.append("\\n")
                   }
                   for (i in 0 until n.childCount) walk(n.getChild(i), sb, cache)
               }
           }
           """)
-          
+
           write_file("app/src/main/java/com/lockclick/ai/core/Action.kt", """
           package com.lockclick.ai.core
           sealed class Action {
@@ -282,7 +297,8 @@ jobs:
                           "tap" -> Tap(o.optInt("x", 500), o.optInt("y", 500))
                           "type" -> TypeText(o.getInt("i"), o.getString("text"))
                           "wait" -> Wait(o.optLong("ms", 1000))
-                          "back" -> Back; "done" -> Done(o.optString("why"))
+                          "back" -> Back
+                          "done" -> Done(o.optString("why"))
                           "stuck" -> Stuck(o.optString("why"))
                           else -> Invalid(json)
                       }
@@ -290,7 +306,7 @@ jobs:
               }
           }
           """)
-          
+
           write_file("app/src/main/java/com/lockclick/ai/core/Executor.kt", """
           package com.lockclick.ai.core
           import android.accessibilityservice.AccessibilityService
@@ -315,11 +331,11 @@ jobs:
               private suspend fun tapAt(service: AccessibilityService, x: Int, y: Int) {
                   val path = Path().apply { moveTo(x.toFloat(), y.toFloat()) }
                   val g = GestureDescription.Builder().addStroke(GestureDescription.StrokeDescription(path, 0, 60)).build()
-                  suspendCoroutine { cont -> service.dispatchGesture(g, object : AccessibilityService.GestureResultCallback() { override fun onCompleted(d: GestureDescription?) { cont.resume(Unit) }; override fun onCancelled(d: GestureDescription?) { cont.resume(Unit) } }, null) }
+                  suspendCoroutine<Unit> { cont -> service.dispatchGesture(g, object : AccessibilityService.GestureResultCallback() { override fun onCompleted(d: GestureDescription?) { cont.resume(Unit) }; override fun onCancelled(d: GestureDescription?) { cont.resume(Unit) } }, null) }
               }
           }
           """)
-          
+
           write_file("app/src/main/java/com/lockclick/ai/core/Planner.kt", """
           package com.lockclick.ai.core
           import kotlinx.coroutines.Dispatchers
@@ -331,27 +347,30 @@ jobs:
           import java.net.URL
           object Planner {
               const val SYSTEM_PROMPT = \"\"\"You are an Android UI automation agent. Reply with ONE JSON action. No prose.
-          Actions: {"a":"tap_node","i":N}, {"a":"type","i":N,"text":"..."}, {"a":"wait","ms":1000}, {"a":"stuck","why":"..."}
+          Actions: {"a":"tap_node","i":N}, {"a":"tap","x":X,"y":Y}, {"a":"type","i":N,"text":"..."}, {"a":"back"}, {"a":"wait","ms":1000}, {"a":"done","why":"..."}, {"a":"stuck","why":"..."}
+          Use the HISTORY to avoid repeating the same action. When the task is finished reply {"a":"done","why":"..."}.
           If you see a CAPTCHA or OTP screen, reply with {"a":"stuck","why":"Human needed"}.\"\"\"
               data class Cfg(val url: String, val key: String, val model: String)
               suspend fun plan(cfg: Cfg, task: String, observation: String, history: List<String>): String = withContext(Dispatchers.IO) {
                   val msgs = JSONArray()
                   msgs.put(JSONObject().put("role", "system").put("content", SYSTEM_PROMPT))
-                  msgs.put(JSONObject().put("role", "user").put("content", "TASK: \\$task\\n\\nSCREEN:\\n\\$observation\\n\\nReply with JSON:"))
+                  val userText = "TASK: $task\\n\\nHISTORY:\\n${history.takeLast(5).joinToString("\\n")}\\n\\nSCREEN:\\n$observation\\n\\nReply with JSON:"
+                  msgs.put(JSONObject().put("role", "user").put("content", userText))
                   val body = JSONObject().put("model", cfg.model).put("messages", msgs).put("temperature", 0).put("max_tokens", 500).toString()
                   val conn = URL(cfg.url).openConnection() as HttpURLConnection
-                  conn.requestMethod = "POST"; conn.setRequestProperty("Content-Type", "application/json"); conn.setRequestProperty("Authorization", "Bearer \\${cfg.key}"); conn.doOutput = true
+                  conn.requestMethod = "POST"; conn.connectTimeout = 20000; conn.readTimeout = 60000
+                  conn.setRequestProperty("Content-Type", "application/json"); conn.setRequestProperty("Authorization", "Bearer ${cfg.key}"); conn.doOutput = true
                   conn.outputStream.use { it.write(body.toByteArray()) }
                   val code = conn.responseCode
                   val stream = if (code in 200..299) conn.inputStream else conn.errorStream
                   val text = BufferedReader(stream.reader()).use { it.readText() }
-                  if (code !in 200..299) return@withContext "{\\"a\\":\\"stuck\\",\\"why\\":\\"API Error \\$code: \\${text.take(50)}\\"}"
+                  if (code !in 200..299) throw RuntimeException("API Error $code: ${text.take(80)}")
                   val json = JSONObject(text)
                   json.optJSONArray("choices")?.optJSONObject(0)?.optJSONObject("message")?.optString("content").orEmpty()
               }
           }
           """)
-          EOF
+          PYEOF
 
       - name: Generate Keystore
         run: |
@@ -359,7 +378,8 @@ jobs:
 
       - name: Build Release APK
         run: |
-          gradle assembleRelease
+          echo "sdk.dir=$ANDROID_HOME" > local.properties
+          gradle assembleRelease --stacktrace
 
       - name: Upload APK Artifact
         uses: actions/upload-artifact@v4
